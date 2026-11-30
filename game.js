@@ -553,7 +553,11 @@ function startMiniBoss() {
   Object.assign(state, { mode: 'fight', t: 0, queue: [], merchants: [], krakenAt: Infinity, miniBoss: true, bossed: state.wave });
   sfx.bell();
   diveKraken();
-  if (!state.minis?.length) state.minis = bossOrder().slice(0, -1);
+  for (const o of ships) if (o.merchant && o.alive) o.escaped = true; // the last wave's merchants sail off: nothing for Charybdis to grind for the crew
+  if (!state.minis?.length) {
+    state.minis = bossOrder().slice(0, -1);
+    if (state.minis[0] === state.boss?.boss) state.minis.push(state.minis.shift()); // a fresh deck never opens on the boss just beaten
+  }
   spawnBoss(state.minis.shift(), Math.min(BOSSES_N, state.wave / 5));
 }
 const bossFight = () => bossRun || state.miniBoss;
@@ -1144,7 +1148,7 @@ function updateBalls(dt) {
     sound('boom', b.x, b.z);
     flying.push(b);
   }
-  const targets = bossRun ? ships : [...ships, ...forts]; // boss mode has no fort: nothing to shell for gold
+  const targets = bossFight() ? ships : [...ships, ...forts]; // boss mode has no fort, a mini-boss silences it: nothing to shell for gold
   for (let i = flying.length - 1; i >= 0; i--) {
     const b = flying[i];
     const ev = stepBall(b, dt, targets);
@@ -1465,10 +1469,11 @@ function applySnap(m) {
   for (const row of m.s) {
     const d = {};
     SF.forEach((k, i) => (d[k] = row[i]));
+    if (d.lvl !== null) d.lvl = Math.max(1, Math.min(BOSSES_N, d.lvl | 0)); // the boss bar puts it in innerHTML: a number, never a host string
     let s = byId.get(d.id);
     const fresh = !s;
     if (fresh) {
-      const hull = Object.hasOwn(BOSS, d.type) ? makeBoss(d.type, d.lvl || 1, d.x, d.z, d.h) : makeShip(d.type, d.team, d.x, d.z, d.h); // ponytail: a boss's gestures (cue, bite) stay on the host; a guest sees its zones only
+      const hull = Object.hasOwn(BOSS, d.type) ? makeBoss(d.type, d.lvl ?? 1, d.x, d.z, d.h) : makeShip(d.type, d.team, d.x, d.z, d.h); // ponytail: a boss's gestures (cue, bite) stay on the host; a guest sees its zones only
       s = addShip(d.type, d.livery, d.team, d.x, d.z, d.h, d.sail, Object.assign(hull, { id: d.id, cannons: d.cannons }));
       byId.set(d.id, s);
     } else {
