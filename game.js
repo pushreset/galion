@@ -580,7 +580,7 @@ function spawnBoss(id, lvl) {
   b.hp = b.maxHp = Math.round(b.maxHp * (1 + 0.6 * (players.length - 1))); // a crew: a bigger hull, as waveSpec's budget
   for (let i = 0; i < 4; i++) fx.splash(b.x + Math.random() * 8 - 4, b.z + Math.random() * 8 - 4);
   sound('splash', b.x, b.z, 1.5);
-  banner(bossRun ? [tk('BOSS {0} / {1} · {2}'), state.wave, BOSSES_N, t(BOSS_NAME[id])] : [tk('BOSS · {0}'), t(BOSS_NAME[id])], 3);
+  banner(bossRun ? [tk('BOSS {0} / {1} · {2}'), state.wave, BOSSES_N, BOSS_NAME[id]] : [tk('BOSS · {0}'), BOSS_NAME[id]], 3);
 }
 // what the boss did this frame (bossfight.js bossStep), with the functions the navy, the fort and the skills already use
 function bossActs(s, out, tgt) {
@@ -751,7 +751,7 @@ function flow(dt) {
       p.repair = p.maxHp * 0.6; // patch up to 60% of the hull per break, a bit each frame
       p.crew = Math.min(p.maxCrew, p.crew + p.maxCrew * 0.3); // recruits between waves
     }
-    banner(bossFight() ? [tk('{0} IS BEATEN · REPAIRS'), t(BOSS_NAME[state.boss.boss])] : convoy ? [state.port ? tk('{0} TAKEN · {1} MADE PORT · ESCORT REINFORCED') : tk('{0} TAKEN · {1} MADE PORT'), state.convoyN - state.port, state.port] : [tk('WAVE CLEARED · REPAIRS')], convoy || bossFight() ? 3 : 2);
+    banner(bossFight() ? [tk('{0} IS BEATEN · REPAIRS'), BOSS_NAME[state.boss.boss]] : convoy ? [state.port ? tk('{0} TAKEN · {1} MADE PORT · ESCORT REINFORCED') : tk('{0} TAKEN · {1} MADE PORT'), state.convoyN - state.port, state.port] : [tk('WAVE CLEARED · REPAIRS')], convoy || bossFight() ? 3 : 2);
     sfx.fanfare();
   }
   for (const p of players) {
@@ -1237,6 +1237,7 @@ function hud() {
   if (net !== 'solo') setHTML($('room'), net === 'host' ? `${quick ? t('QUICK') + ' · ' : ''}${t('ROOM')} <b>${ui.esc(room.code())}</b> · ${players.length}/${MAX_PLAYERS}` : t('ONLINE · {0} · {1} PIRATES', modeName(), players.length));
   if (!me) return;
   const on = fortsOn(), goal = convoy && state.mode === 'fight' && route()[1];
+  for (const f of forts) fortShow(f, f.alive && !state.miniBoss); // a mini-boss silences the fort: shown as down, balls pass it (updateBalls)
   radar(me, ships, loot, forts.map((f) => ({ x: f.x, z: f.z, active: on && f.alive })), ISLANDS.filter((I) => I.kind === 'port').map((I) => ({ x: I.x, z: I.z, goal: I === goal })));
   $('coop').hidden = mode === 'pvp';
   $('pvp').hidden = mode !== 'pvp';
