@@ -3,7 +3,7 @@ import { PixelPost } from './post.js';
 import { createSea } from './water.js';
 import { buildShip, setGuns, buildTentacle } from './ships.js';
 import { buildBoss } from './bosses.js';
-import { BOSS, bossOrder, makeBoss, bossStep } from './bossfight.js';
+import { BOSS, bossOrder, makeBoss, bossStep, miniBossDue } from './bossfight.js';
 import { createWorld } from './world.js';
 import { createWakes, createFx } from './fx.js';
 import { sfx, unlock, setAudio, setPaused, setCombat } from './sfx.js';
@@ -172,7 +172,7 @@ function loadMap(name) {
   sea.setMap();
   buildForts();
 }
-const fortsOn = () => !bossRun && ((convoy && state.wave > 0) || mode === 'pvp' || fortActive(state.wave)); // convoy: not before the first convoy sails
+const fortsOn = () => !bossRun && !state.miniBoss && ((convoy && state.wave > 0) || mode === 'pvp' || fortActive(state.wave)); // convoy: not before the first convoy sails
 function fortShow(fort, on) {
   for (const t of fort.turrets) t.mesh.visible = on;
   if (fort.flag) fort.flag.visible = on;
@@ -527,6 +527,7 @@ function spawnMerchant(m) {
 }
 function startWave(k) {
   state.wave = k;
+  state.miniBoss = false;
   state.mode = 'fight';
   state.t = 0;
   state.nextAt = convoy ? 2 : 0; // convoy: escorts leave port between two merchants
@@ -546,6 +547,20 @@ function startWave(k) {
   const [from, to] = route();
   banner(convoy ? [tk('CONVOY {0} · {1} → {2}'), k, from.name, to.name] : [rebuilt ? tk('WAVE {0} · THE FORT IS REBUILT') : fortActive(k) && k === 3 ? tk('WAVE {0} · THE FORT OPENS FIRE') : tk('WAVE {0}'), k]);
 }
+// Waves mode: a boss between wave 5 and 6, 10 and 11… (bossfight.js miniBossDue). It is not a wave: the counter stays put.
+// The eleven are dealt out before any comes back (Poseidon is the boss mode's last); level: one per five waves.
+function startMiniBoss() {
+  Object.assign(state, { mode: 'fight', t: 0, queue: [], merchants: [], krakenAt: Infinity, miniBoss: true, bossed: state.wave });
+  sfx.bell();
+  diveKraken();
+  for (const o of ships) if (o.merchant && o.alive) o.escaped = true; // the last wave's merchants sail off: nothing for Charybdis to grind for the crew
+  if (!state.minis?.length) {
+    state.minis = bossOrder().slice(0, -1);
+    if (state.minis[0] === state.boss?.boss) state.minis.push(state.minis.shift()); // a fresh deck never opens on the boss just beaten
+  }
+  spawnBoss(state.minis.shift(), Math.min(BOSSES_N, state.wave / 5));
+}
+const bossFight = () => bossRun || state.miniBoss;
 // --- boss mode -----------------------------------------------------------------
 const BOSSES_N = Object.keys(BOSS).length;
 const FADE_OUT = 1.4, FADE_IN = 0.7; // s for a spectral boss to vanish, and to be back
@@ -562,9 +577,10 @@ function spawnBoss(id, lvl) {
     }
   }
   const b = state.boss = addShip(id, 'boss', 1, x, z, h, 0, makeBoss(id, lvl, x, z, h));
+  b.hp = b.maxHp = Math.round(b.maxHp * (1 + 0.6 * (players.length - 1))); // a crew: a bigger hull, as waveSpec's budget
   for (let i = 0; i < 4; i++) fx.splash(b.x + Math.random() * 8 - 4, b.z + Math.random() * 8 - 4);
   sound('splash', b.x, b.z, 1.5);
-  banner([tk('BOSS {0} / {1} · {2}'), state.wave, BOSSES_N, t(BOSS_NAME[id])], 3);
+  banner(bossRun ? [tk('BOSS {0} / {1} · {2}'), state.wave, BOSSES_N, BOSS_NAME[id]] : [tk('BOSS · {0}'), BOSS_NAME[id]], 3);
 }
 // what the boss did this frame (bossfight.js bossStep), with the functions the navy, the fort and the skills already use
 function bossActs(s, out, tgt) {
@@ -706,11 +722,11 @@ function flow(dt) {
   while (state.mode === 'fight' && state.merchants[0]?.at <= state.t) spawnMerchant(state.merchants.shift());
   if (state.mode === 'fight' && state.t >= state.krakenAt) { state.krakenAt = Infinity; spawnKraken(); }
   // waves: the navy is sunk. convoy: no merchant left at sea (sunk, captured or in port), whatever is left of the escort
-  const cleared = bossRun ? !state.boss?.alive : convoy ? !state.merchants.length && !ships.some((o) => o.merchant && o.alive && !o.escaped)
+  const cleared = bossFight() ? !state.boss?.alive : convoy ? !state.merchants.length && !ships.some((o) => o.merchant && o.alive && !o.escaped)
     : !state.queue.length && !ships.some((o) => o.team === 1 && o.alive);
-  if (state.mode === 'fight' && cleared && bossRun) {
+  if (state.mode === 'fight' && cleared && bossFight()) {
     bossSlain(state.boss);
-    if (state.wave === BOSSES_N) { // every boss is beaten: the run is won
+    if (bossRun && state.wave === BOSSES_N) { // every boss is beaten: the run is won
       state.mode = 'won';
       state.t = 0;
       const b = state.boss; // paid at once, not in barrels: the run is signed in 3 s, before anybody could haul them in
@@ -735,7 +751,7 @@ function flow(dt) {
       p.repair = p.maxHp * 0.6; // patch up to 60% of the hull per break, a bit each frame
       p.crew = Math.min(p.maxCrew, p.crew + p.maxCrew * 0.3); // recruits between waves
     }
-    banner(bossRun ? [tk('{0} IS BEATEN · REPAIRS'), t(BOSS_NAME[state.boss.boss])] : convoy ? [state.port ? tk('{0} TAKEN · {1} MADE PORT · ESCORT REINFORCED') : tk('{0} TAKEN · {1} MADE PORT'), state.convoyN - state.port, state.port] : [tk('WAVE CLEARED · REPAIRS')], convoy || bossRun ? 3 : 2);
+    banner(bossFight() ? [tk('{0} IS BEATEN · REPAIRS'), BOSS_NAME[state.boss.boss]] : convoy ? [state.port ? tk('{0} TAKEN · {1} MADE PORT · ESCORT REINFORCED') : tk('{0} TAKEN · {1} MADE PORT'), state.convoyN - state.port, state.port] : [tk('WAVE CLEARED · REPAIRS')], convoy || bossFight() ? 3 : 2);
     sfx.fanfare();
   }
   for (const p of players) {
@@ -750,7 +766,10 @@ function flow(dt) {
   }
   if (state.mode === 'pick' && net !== 'solo' && state.t > PICK_TIME) for (const p of players) choose(p, Math.floor(Math.random() * p.cards.length)); // online: an idle pirate gets a random card
   if (state.mode === 'pick' && players.every((p) => !p.cards.length)) { state.mode = 'between'; state.t = 0; }
-  if (state.mode === 'between' && state.t > 2.5 && (net === 'solo' || state.wave > 0 || state.go)) startWave(state.wave + 1);
+  if (state.mode === 'between' && state.t > 2.5 && (net === 'solo' || state.wave > 0 || state.go)) {
+    if (!bossRun && !convoy && miniBossDue(state.wave) && state.bossed !== state.wave) startMiniBoss();
+    else startWave(state.wave + 1);
+  }
 }
 // quick match, host: a countdown in the lobby once someone joined (cut short when every seat is taken and every pirate is ready), then the start
 const started = () => (mode === 'pvp' ? state.mode === 'pvp' || state.mode === 'over' : state.go || state.wave > 0);
@@ -928,22 +947,24 @@ function mortarMesh() {
   scene.add(g);
   return g;
 }
+// how far a zone's shock wave reaches: a thin ring, in world units whatever the zone's own scale
+function reachRing(mesh, waveR, r) {
+  const reach = new THREE.Mesh(waveGeo, mortarMat);
+  reach.scale.setScalar((waveR * MORTAR.r) / r);
+  reach.position.y = 0.2;
+  mesh.add(reach);
+}
 function addSlam(sl) {
   Object.assign(sl, { id: nextId++, t0: sl.t, mesh: sl.team ? mortarMesh() : slamMesh() });
   if (sl.team) sl.mesh.scale.setScalar(sl.r / MORTAR.r); // a boss's marked zone (bossfight.js): the mortar's circle at its own size
-  if (sl.wave) { // how far its shock wave reaches: a thin ring, in world units whatever the zone's own scale
-    const reach = new THREE.Mesh(waveGeo, mortarMat);
-    reach.scale.setScalar((sl.wave.r * MORTAR.r) / sl.r);
-    reach.position.y = 0.2;
-    sl.mesh.add(reach);
-  }
+  if (sl.wave) reachRing(sl.mesh, sl.wave.r, sl.r);
   slams.push(sl);
   if (sl.team && sl.from !== null) sound('boom', sl.x, sl.z, 0.5); else sound('splash', sl.x, sl.z, 0.6);
 }
 // telegraph: a ring of bubbles the size of the hit, the arm rises out of it, then whips down over the last quarter
 function drawSlam(sl) {
   if (sl.team) {
-    const k = Math.max(0, sl.t) / (sl.t0 ?? MORTAR.t), { fill, shell } = sl.mesh.userData; // t0: a guest's zone has none
+    const k = Math.max(0, sl.t) / sl.t0, { fill, shell } = sl.mesh.userData;
     if (sl.from === undefined) sl.from = forts.reduce((a, b) => (Math.hypot(b.x - sl.x, b.z - sl.z) < Math.hypot(a.x - sl.x, a.z - sl.z) ? b : a)); // the nearest fort fired it (guests are not told which)
     const f = sl.from; // null: a bite, a breach, a bolt: nothing is lobbed
     sl.mesh.position.set(sl.x, 0, sl.z);
@@ -1127,7 +1148,7 @@ function updateBalls(dt) {
     sound('boom', b.x, b.z);
     flying.push(b);
   }
-  const targets = bossRun ? ships : [...ships, ...forts]; // boss mode has no fort: nothing to shell for gold
+  const targets = bossFight() ? ships : [...ships, ...forts]; // boss mode has no fort, a mini-boss silences it: nothing to shell for gold
   for (let i = flying.length - 1; i >= 0; i--) {
     const b = flying[i];
     const ev = stepBall(b, dt, targets);
@@ -1216,6 +1237,7 @@ function hud() {
   if (net !== 'solo') setHTML($('room'), net === 'host' ? `${quick ? t('QUICK') + ' · ' : ''}${t('ROOM')} <b>${ui.esc(room.code())}</b> · ${players.length}/${MAX_PLAYERS}` : t('ONLINE · {0} · {1} PIRATES', modeName(), players.length));
   if (!me) return;
   const on = fortsOn(), goal = convoy && state.mode === 'fight' && route()[1];
+  for (const f of forts) fortShow(f, f.alive && !state.miniBoss); // a mini-boss silences the fort: shown as down, balls pass it (updateBalls)
   radar(me, ships, loot, forts.map((f) => ({ x: f.x, z: f.z, active: on && f.alive })), ISLANDS.filter((I) => I.kind === 'port').map((I) => ({ x: I.x, z: I.z, goal: I === goal })));
   $('coop').hidden = mode === 'pvp';
   $('pvp').hidden = mode !== 'pvp';
@@ -1227,7 +1249,7 @@ function hud() {
   $('gold').textContent = state.gold;
   $('wave').textContent = bossRun ? `${state.wave} / ${BOSSES_N}` : state.wave;
   $('wave-l').textContent = bossRun ? 'BOSS' : convoy ? t('CONVOY') : t('WAVE');
-  const B = bossRun && state.mode === 'fight' && state.boss?.alive && state.boss;
+  const B = state.mode === 'fight' && ships.find((s) => s.boss && s.alive && !s.escaped); // from the ships, not state.boss: a guest has them too
   $('bossbar').hidden = !B;
   if (B) { setHTML($('boss-n'), `${ui.esc(t(BOSS_NAME[B.boss]))} · ${t('LEVEL {0}', B.lvl)}`); $('boss-hp').style.width = (B.hp / B.maxHp) * 100 + '%'; }
   $('navy').hidden = !convoy;
@@ -1391,7 +1413,7 @@ function skillHud() {
 }
 // --- online: host snapshots, guest rendering, lobby -----------------------------
 // Ships go as arrays in SF order (compact); pirates add a PF object with what the HUD needs.
-const SF = ['id', 'type', 'livery', 'team', 'x', 'z', 'h', 'speed', 'turnRate', 'sail', 'hp', 'maxHp', 'alive', 'sinkT', 'burnT', 'smokeT', 'cannons', 'escaped', 'pid', 'merchant'];
+const SF = ['id', 'type', 'livery', 'team', 'x', 'z', 'h', 'speed', 'turnRate', 'sail', 'hp', 'maxHp', 'alive', 'sinkT', 'burnT', 'smokeT', 'cannons', 'escaped', 'pid', 'merchant', 'hidden', 'ghost', 'lvl'];
 const PF = ['pid', 'tag', 'name', 'reload', 'reloadTime', 'crew', 'maxCrew', 'skills', 'cd', 'ammo', 'boardCd', 'cards', 'kills', 'fix'];
 const SNAP_DT = 0.05; // 20 Hz
 let snapT = 0;
@@ -1402,9 +1424,9 @@ function snap() {
     b: flying.map((b) => [b.id, b.x, b.y, b.z]),
     l: loot.map((o) => [o.id, o.x, o.z, o.life]),
     k: kegs.map((k) => [k.id, k.x, k.z]),
-    j: slams.map((o) => [o.id, o.x, o.z, o.t, o.team || 0]),
+    j: slams.map((o) => [o.id, o.x, o.z, o.t, o.team || 0, o.r, o.wave?.r || 0, o.from === null ? -1 : o.from?.boss ? o.from.id : 0, o.t0]), // from: -1 nothing lobbed, 0 a fort, else the boss lobbing
     f: forts.map((f) => [f.hp, f.alive, f.turrets.map((t) => t.aim)]),
-    g: { mode: state.mode, wave: state.wave, gold: state.gold, delivered: state.delivered, t: state.t, left: state.left, banner: state.banner > 0 ? state.bannerText : '', bt: state.banner, combo: [combo.n, combo.t], wind: WIND.a },
+    g: { mode: state.mode, wave: state.wave, gold: state.gold, delivered: state.delivered, t: state.t, left: state.left, banner: state.banner > 0 ? state.bannerText : '', bt: state.banner, combo: [combo.n, combo.t], wind: WIND.a, miniBoss: state.miniBoss },
     e: events.splice(0),
   };
 }
@@ -1448,10 +1470,12 @@ function applySnap(m) {
   for (const row of m.s) {
     const d = {};
     SF.forEach((k, i) => (d[k] = row[i]));
+    if (d.lvl !== null) d.lvl = Math.max(1, Math.min(BOSSES_N, d.lvl | 0)); // the boss bar puts it in innerHTML: a number, never a host string
     let s = byId.get(d.id);
     const fresh = !s;
     if (fresh) {
-      s = addShip(d.type, d.livery, d.team, d.x, d.z, d.h, d.sail, Object.assign(makeShip(d.type, d.team, d.x, d.z, d.h), { id: d.id, cannons: d.cannons }));
+      const hull = Object.hasOwn(BOSS, d.type) ? makeBoss(d.type, d.lvl ?? 1, d.x, d.z, d.h) : makeShip(d.type, d.team, d.x, d.z, d.h); // ponytail: a boss's gestures (cue, bite) stay on the host; a guest sees its zones only
+      s = addShip(d.type, d.livery, d.team, d.x, d.z, d.h, d.sail, Object.assign(hull, { id: d.id, cannons: d.cannons }));
       byId.set(d.id, s);
     } else {
       if (s.cannons !== d.cannons) setGuns(s.mesh, d.cannons);
@@ -1486,7 +1510,13 @@ function applySnap(m) {
   syncList(flying, ballById, m.b, BK, () => ({}));
   syncList(loot, lootById, m.l, LK, () => ({ mesh: barrelMesh(), seed: Math.random() * 6 }));
   syncList(kegs, kegById, m.k, KK, () => ({ mesh: kegMesh() }));
-  syncList(slams, slamById, m.j || [], JK, (v) => (v[3] ? { mesh: mortarMesh(), r: MORTAR.r, team: v[3] } : { mesh: slamMesh(), r: SLAM.r }));
+  syncList(slams, slamById, m.j || [], JK, (v) => {
+    if (!v[3]) return { mesh: slamMesh(), r: SLAM.r };
+    const r = v[4] || MORTAR.r, mesh = mortarMesh();
+    mesh.scale.setScalar(r / MORTAR.r); // a boss's zone at its own size, as addSlam
+    if (v[5] > 0) reachRing(mesh, v[5], r);
+    return { mesh, r, team: v[3], t0: v[7] || MORTAR.t, from: v[6] === -1 ? null : v[6] > 0 ? byId.get(v[6]) || null : undefined };
+  });
   (m.f || []).forEach(([hp, alive, aims], i) => {
     const fort = forts[i];
     if (!fort) return;
@@ -1498,7 +1528,7 @@ function applySnap(m) {
     aims.forEach((a, j) => fort.turrets[j] && (fort.turrets[j].mesh.rotation.y = -a));
   });
   const g = m.g, was = state.mode;
-  Object.assign(state, { mode: g.mode, wave: +g.wave || 0, gold: +g.gold || 0, delivered: +g.delivered || 0, t: g.t, left: g.left });
+  Object.assign(state, { mode: g.mode, wave: +g.wave || 0, gold: +g.gold || 0, delivered: +g.delivered || 0, t: g.t, left: g.left, miniBoss: !!g.miniBoss });
   if (Number.isFinite(g.wind) && g.wind !== WIND.a) setWind(g.wind);
   [combo.n, combo.t] = g.combo;
   combo.best = Math.max(combo.best, combo.n);

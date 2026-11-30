@@ -146,7 +146,7 @@ export const FR = {
   'PERFECT! -{0} DEFENDERS': 'PARFAIT ! -{0} DÉFENSEURS', 'HIT! -{0} DEFENDERS': 'TOUCHÉ ! -{0} DÉFENSEURS', 'MISSED! -{0} CREW': 'RATÉ ! -{0} ÉQUIPAGE',  // boss mode (game.js bossRun, bossfight.js)
   'BOSSES BEATEN': 'BOSS BATTUS', 'TWELVE LEGENDS OF THE SEA, ONE AFTER ANOTHER. POSEIDON COMES LAST.': 'DOUZE LÉGENDES DES MERS, L\'UNE APRÈS L\'AUTRE. POSÉIDON VIENT EN DERNIER.',
   'SINK ALL TWELVE TO WIN': 'COULE LES DOUZE POUR GAGNER', 'A sea serpent rearing over your ship': 'Un serpent de mer dressé au-dessus de ton navire',
-  'BOSS {0} / {1} · {2}': 'BOSS {0} / {1} · {2}', '{0} IS BEATEN · REPAIRS': '{0} : VAINCU · RÉPARATIONS', 'THE SEAS ARE YOURS': 'LES MERS SONT À TOI', 'LEVEL {0}': 'NIVEAU {0}', 'VICTORY': 'VICTOIRE',
+  'BOSS {0} / {1} · {2}': 'BOSS {0} / {1} · {2}', 'BOSS · {0}': 'BOSS · {0}', '{0} IS BEATEN · REPAIRS': '{0} : VAINCU · RÉPARATIONS', 'THE SEAS ARE YOURS': 'LES MERS SONT À TOI', 'LEVEL {0}': 'NIVEAU {0}', 'VICTORY': 'VICTOIRE',
   'BARBAROSSA': 'BARBEROUSSE', 'BLACKBEARD': 'BARBE-NOIRE', 'THE FLYING DUTCHMAN': 'LE HOLLANDAIS VOLANT', 'CHARYBDIS AND SCYLLA': 'CHARYBDE ET SCYLLA', 'ASPIDOCHELONE': 'ASPIDOCHÉLONE', 'POSEIDON': 'POSÉIDON',
   'REINFORCEMENTS': 'RENFORTS', 'THE ESCORT IS REINFORCED': 'L\'ESCORTE EST RENFORCÉE', 'THE RED FLAG FLEET ANSWERS': 'LA FLOTTE DU PAVILLON ROUGE RÉPOND', 'SHE FADES': 'IL S\'EFFACE', 'THE ISLAND WAKES': 'L\'ÎLE SE RÉVEILLE',
 };
@@ -160,5 +160,5 @@ export const t = (s, ...p) => String(lang === 'fr' && Object.hasOwn(FR, s) ? FR[
 export const tn = (n, one, many, ...p) => t((lang === 'fr' ? n < 2 : n === 1) ? one : many, ...p);
 // marks a key that is translated later, where it is shown (a table, a message sent to the other players)
 export const tk = (s) => s;
-// a message that travels as [key, ...params] (banners and floating texts: every player reads them in their own language), or plain text
-export const say = (m) => (Array.isArray(m) ? t(String(m[0]), ...m.slice(1, 6).map(String)) : String(m ?? ''));
+// a message that travels as [key, ...params] (banners and floating texts: every player reads them in their own language, params too: a boss name), or plain text
+export const say = (m) => (Array.isArray(m) ? t(String(m[0]), ...m.slice(1, 6).map((p) => t(String(p)))) : String(m ?? ''));

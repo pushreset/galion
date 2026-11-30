@@ -291,6 +291,9 @@ export const TRIDENT = { bolts: 4, fan: 0.34, lane: 15, gap: 6.5, r: 3, dmg: 22,
 export const TIDE = { r: 12, dmg: 25, t: 3.6 };
 const TURRETS = [[4, 3], [4, -3], [-2, 5.5], [-2, -5.5]]; // Aspidochelone's guns, in her frame (bow +x)
 
+// Waves mode: a boss after waves 5, 10, 15… (game.js startMiniBoss)
+export const miniBossDue = (k) => k > 0 && k % 5 === 0;
+
 // The run: every boss once in a random order, Poseidon last.
 export const bossOrder = (rand = Math.random) => [...shuffle(Object.keys(BOSS).filter((id) => id !== LAST), rand), LAST];
 
