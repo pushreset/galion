@@ -747,7 +747,7 @@ function flow(dt) {
       p.repair = p.maxHp * 0.6; // patch up to 60% of the hull per break, a bit each frame
       p.crew = Math.min(p.maxCrew, p.crew + p.maxCrew * 0.3); // recruits between waves
     }
-    banner(bossFight() ? [tk('{0} IS BEATEN · REPAIRS'), t(BOSS_NAME[state.boss.boss])] : convoy ? [state.port ? tk('{0} TAKEN · {1} MADE PORT · ESCORT REINFORCED') : tk('{0} TAKEN · {1} MADE PORT'), state.convoyN - state.port, state.port] : [tk('WAVE CLEARED · REPAIRS')], convoy || bossRun ? 3 : 2);
+    banner(bossFight() ? [tk('{0} IS BEATEN · REPAIRS'), t(BOSS_NAME[state.boss.boss])] : convoy ? [state.port ? tk('{0} TAKEN · {1} MADE PORT · ESCORT REINFORCED') : tk('{0} TAKEN · {1} MADE PORT'), state.convoyN - state.port, state.port] : [tk('WAVE CLEARED · REPAIRS')], convoy || bossFight() ? 3 : 2);
     sfx.fanfare();
   }
   for (const p of players) {
@@ -943,22 +943,24 @@ function mortarMesh() {
   scene.add(g);
   return g;
 }
+// how far a zone's shock wave reaches: a thin ring, in world units whatever the zone's own scale
+function reachRing(mesh, waveR, r) {
+  const reach = new THREE.Mesh(waveGeo, mortarMat);
+  reach.scale.setScalar((waveR * MORTAR.r) / r);
+  reach.position.y = 0.2;
+  mesh.add(reach);
+}
 function addSlam(sl) {
   Object.assign(sl, { id: nextId++, t0: sl.t, mesh: sl.team ? mortarMesh() : slamMesh() });
   if (sl.team) sl.mesh.scale.setScalar(sl.r / MORTAR.r); // a boss's marked zone (bossfight.js): the mortar's circle at its own size
-  if (sl.wave) { // how far its shock wave reaches: a thin ring, in world units whatever the zone's own scale
-    const reach = new THREE.Mesh(waveGeo, mortarMat);
-    reach.scale.setScalar((sl.wave.r * MORTAR.r) / sl.r);
-    reach.position.y = 0.2;
-    sl.mesh.add(reach);
-  }
+  if (sl.wave) reachRing(sl.mesh, sl.wave.r, sl.r);
   slams.push(sl);
   if (sl.team && sl.from !== null) sound('boom', sl.x, sl.z, 0.5); else sound('splash', sl.x, sl.z, 0.6);
 }
 // telegraph: a ring of bubbles the size of the hit, the arm rises out of it, then whips down over the last quarter
 function drawSlam(sl) {
   if (sl.team) {
-    const k = Math.max(0, sl.t) / (sl.t0 ?? MORTAR.t), { fill, shell } = sl.mesh.userData; // t0: a guest's zone has none
+    const k = Math.max(0, sl.t) / sl.t0, { fill, shell } = sl.mesh.userData;
     if (sl.from === undefined) sl.from = forts.reduce((a, b) => (Math.hypot(b.x - sl.x, b.z - sl.z) < Math.hypot(a.x - sl.x, a.z - sl.z) ? b : a)); // the nearest fort fired it (guests are not told which)
     const f = sl.from; // null: a bite, a breach, a bolt: nothing is lobbed
     sl.mesh.position.set(sl.x, 0, sl.z);
@@ -1417,9 +1419,9 @@ function snap() {
     b: flying.map((b) => [b.id, b.x, b.y, b.z]),
     l: loot.map((o) => [o.id, o.x, o.z, o.life]),
     k: kegs.map((k) => [k.id, k.x, k.z]),
-    j: slams.map((o) => [o.id, o.x, o.z, o.t, o.team || 0, o.r]),
+    j: slams.map((o) => [o.id, o.x, o.z, o.t, o.team || 0, o.r, o.wave?.r || 0, o.from === null ? -1 : o.from?.boss ? o.from.id : 0, o.t0]), // from: -1 nothing lobbed, 0 a fort, else the boss lobbing
     f: forts.map((f) => [f.hp, f.alive, f.turrets.map((t) => t.aim)]),
-    g: { mode: state.mode, wave: state.wave, gold: state.gold, delivered: state.delivered, t: state.t, left: state.left, banner: state.banner > 0 ? state.bannerText : '', bt: state.banner, combo: [combo.n, combo.t], wind: WIND.a },
+    g: { mode: state.mode, wave: state.wave, gold: state.gold, delivered: state.delivered, t: state.t, left: state.left, banner: state.banner > 0 ? state.bannerText : '', bt: state.banner, combo: [combo.n, combo.t], wind: WIND.a, miniBoss: state.miniBoss },
     e: events.splice(0),
   };
 }
@@ -1506,7 +1508,8 @@ function applySnap(m) {
     if (!v[3]) return { mesh: slamMesh(), r: SLAM.r };
     const r = v[4] || MORTAR.r, mesh = mortarMesh();
     mesh.scale.setScalar(r / MORTAR.r); // a boss's zone at its own size, as addSlam
-    return { mesh, r, team: v[3] };
+    if (v[5] > 0) reachRing(mesh, v[5], r);
+    return { mesh, r, team: v[3], t0: v[7] || MORTAR.t, from: v[6] === -1 ? null : v[6] > 0 ? byId.get(v[6]) || null : undefined };
   });
   (m.f || []).forEach(([hp, alive, aims], i) => {
     const fort = forts[i];
@@ -1519,7 +1522,7 @@ function applySnap(m) {
     aims.forEach((a, j) => fort.turrets[j] && (fort.turrets[j].mesh.rotation.y = -a));
   });
   const g = m.g, was = state.mode;
-  Object.assign(state, { mode: g.mode, wave: +g.wave || 0, gold: +g.gold || 0, delivered: +g.delivered || 0, t: g.t, left: g.left });
+  Object.assign(state, { mode: g.mode, wave: +g.wave || 0, gold: +g.gold || 0, delivered: +g.delivered || 0, t: g.t, left: g.left, miniBoss: !!g.miniBoss });
   if (Number.isFinite(g.wind) && g.wind !== WIND.a) setWind(g.wind);
   [combo.n, combo.t] = g.combo;
   combo.best = Math.max(combo.best, combo.n);
