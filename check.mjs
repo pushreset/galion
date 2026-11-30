@@ -1,7 +1,7 @@
 // node check.mjs — asserts on the pure sim, and on what the menus store.
 import assert from 'node:assert/strict';
 import { styleOf } from './store.js';
-import { BOSS, SCALE, PULL, BREACH, BITE, TRIDENT, bossOrder, makeBoss, bossStep } from './bossfight.js';
+import { BOSS, SCALE, PULL, BREACH, BITE, TRIDENT, bossOrder, makeBoss, bossStep, miniBossDue } from './bossfight.js';
 import { setMap, MAPS, BOUNDS, convoySpec, guardSteer, makeShip, stepShip, fireBroadside, stepBall, collideShips, damage, ISLANDS, shoreR, aiSteer, makeTurret, fireTurret, fireMortar, MORTAR, waveSpec, UPGRADES, SKILLS, applyUpgrade, makePlayer, regenShip, REGEN_DELAY, useSkill, stepKeg, rollUpgrades, PLAYER_SHIPS, makeFort, merchantSpec, makeMerchant, merchantSteer, crewMul, canBoard, startBoarding, boardRound, captureReward, krakenSteer, stepSlam, krakenDue, WIND, windMul, SHELL } from './sim.js';
 
 WIND.k = 0; // the checks below are written for still air; the wind block turns it back on
@@ -478,6 +478,7 @@ for (const range of [26, 36, 36 * 1.15 ** 2]) {
   assert.equal(order.length, 12);
   assert.deepEqual([...order].sort(), [...ids].sort(), 'every boss is met exactly once');
   assert.equal(order[11], 'poseidon', 'Poseidon comes last');
+  assert.deepEqual([0, 4, 5, 6, 10].map(miniBossDue), [false, false, true, false, true], 'waves mode: a boss after waves 5, 10…');
   assert.notDeepEqual(order, bossOrder(seeded(2)), 'another draw, another order');
   // the later a boss is met, the stronger it is
   for (const id of ids) for (let l = 2; l <= 12; l++) {
