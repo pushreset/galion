@@ -1,15 +1,16 @@
 // P2P transport over PeerJS (global `Peer`, loaded from the CDN in index.html).
 // The host's peer id is the room: guests connect with the 4-letter code. Messages are JSON
 // strings with numbers rounded to 0.01 (snapshots stay small).
-// Signalling: PeerJS's public server. NAT traversal: our own coturn relay (Coolify, coturn-compose.txt). Its
-// service hands out 1-hour credentials to the game's origin only; PeerJS's own TURN relays are gone (no DNS).
+// Signalling: PeerJS's public server. NAT traversal: our own coturn relay, run by Boudoir, the service shared with the other games
+// (github.com/pushreset/boudoir, games/galion.js there). It hands out 1-hour credentials to the game's origin only; PeerJS's own TURN relays are gone (no DNS).
+// Every call names the game (g=galion): other games live on the same origin.
 const PREFIX = 'broadside-';
-// ?ice=http://127.0.0.1:3000/ points at a local copy of the service (its origin check only lets the game's own origin in); node (check.mjs) has no location
+// ?ice=http://127.0.0.1:3000/ points at a local copy of the service (started with ORIGIN=<this page's origin>: it only lets known origins in); node (check.mjs) has no location
 // loopback only: a link must not pick a player's TURN and matchmaking server
 const ice = new URLSearchParams(globalThis.location?.search).get('ice');
-const ICE_URL = /^http:\/\/(127\.0\.0\.1|localhost):\d+\/$/.test(ice) ? ice : 'https://ice-cedthaqnw77lgzrdexjkvcwt.46.62.255.60.sslip.io/';
+const ICE_URL = /^http:\/\/(127\.0\.0\.1|localhost):\d+\/$/.test(ice) ? ice : 'https://boudoir.app.pushreset.fr/';
 // unreachable → PeerJS's defaults (Google STUN): direct links still work, strict NATs don't
-const peerOpts = () => fetch(ICE_URL, { signal: AbortSignal.timeout(4000) }).then((r) => r.json())
+const peerOpts = () => fetch(ICE_URL + 'ice?g=galion', { signal: AbortSignal.timeout(4000) }).then((r) => r.json())
   .then(({ iceServers }) => ({ config: { iceServers } })).catch(() => ({}));
 const enc = (m) => JSON.stringify(m, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
 const dec = (d) => { try { return JSON.parse(d); } catch { return null; } };
@@ -28,12 +29,12 @@ const call = (path, init) => fetch(ICE_URL + path, { ...init, signal: AbortSigna
 
 // Quick match (same service, /match): q = 'pvp' | 'coop-waves' | 'coop-convoy'. Resolves { host: code } | { join: code } |
 // { retry } for a lookup, null for a host heartbeat (extra = '&code=ABCD&free=2'); a guest that could not get in passes '&skip=ABCD'.
-export const match = (q, extra = '') => call(`match?q=${q}${extra}`);
+export const match = (q, extra = '') => call(`match?g=galion&q=${q}${extra}`);
 
 // World leaderboard (same service, /scores): b = 'waves' | 'convoy' (solo runs) | 'waves-crew' | 'convoy-crew'.
 // No run → the board, a run { crew: [{ name, ship }], wave, gold, combo } → signs it.
 // Resolves { top, rank } (rank: the run's row, -1 off the board). A string body is a simple CORS request: no preflight.
-export const worldScores = (b, run) => call(`scores?b=${b}`, run && { method: 'POST', body: JSON.stringify(run) });
+export const worldScores = (b, run) => call(`scores?g=galion&b=${b}`, run && { method: 'POST', body: JSON.stringify(run) });
 
 // h: { open(code), join(id), msg(id, m), leave(id), error(e) }
 // code: a quick-match room's code, handed out by the server
