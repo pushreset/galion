@@ -1,0 +1,7 @@
+.git
+.DS_Store
+*.md
+*.mjs
+qa
+brag-output
+package.json
