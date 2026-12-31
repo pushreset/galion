@@ -1,0 +1,15 @@
+services:
+  game:
+    build: .
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    # No published port: Coolify's proxy reaches the container on 80.
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
